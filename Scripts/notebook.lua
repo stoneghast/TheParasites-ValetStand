@@ -76,7 +76,7 @@ end
 -- The entry loads its own picture (the tent) each time the page is shown. Ours can be garbage collected while the notebook is
 -- closed, and describe() runs only once per widget, so when it is gone load it again outside the hook, then put it on.
 -- The entry in the game's current language. The notebook's widgets live for the whole session and the page-shown hook fires once
--- per entry, so a change of language in the settings is caught here, on main.lua's timer: rename and re-run the page's setup, which
+-- per entry, so a change of language in the settings is caught here, from main.lua's language hook: rename and re-run the page's setup, which
 -- copies the name onto the page (proven in game: Russian to Japanese on the live entry).
 function M.refresh()
     for _, w in ipairs(FindAllOf("N_Bord_C") or {}) do

@@ -6,17 +6,18 @@ This is a fan-made mod. It is not made or endorsed by the game's developer.
 
 ## Download
 
-Get the mod from its [Nexus Mods page](https://www.nexusmods.com/theparasites/mods/24) or this repository's [Releases](https://github.com/stoneghast/TheParasites-ValetStand/releases). There are two files:
+Get the mod from its [Nexus Mods page](https://www.nexusmods.com/theparasites/mods/24) or this repository's [Releases](https://github.com/stoneghast/TheParasites-ValetStand/releases). There are three files:
 
 - **Valet Stand with UE4SS**: for players who don't have UE4SS yet. One zip, nothing else to install.
 - **Valet Stand**: for players who already use UE4SS for other mods.
+- **Valet Stand editor source**: for modders only. The uncooked Unreal Engine 5.7 assets the pak is cooked from (three Blueprints, the woven meshes, materials and textures), to unzip into your own Unreal project. Its README lists the game classes the Blueprints are built on, which your project must already have stand-ins for.
 
 Extract the zip into the game's main folder, the one that contains the `TheParasites` folder, and let it merge. Each zip has an `INSTALL.txt` with the details.
 
 ## Requirements
 
 - The Parasites, game version **0.1.6.0.2.5**. On any other version the script stops itself and logs one line.
-- [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS), tested with v3.0.1 experimental build 1218 (included in the "with UE4SS" zip). UE4SS v4.0.0 is not tested yet.
+- [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS), tested with v3.0.1 experimental build 1218 (included in the "with UE4SS" zip). Version 1.0.1 also runs on UE4SS v4.0.0.
 
 When the game gets its own mod support, Valet Stand will move over to it.
 
@@ -30,7 +31,7 @@ Everything that makes up the mod, and nothing from the game.
 | `shared/` | `game_version.lua`, the game version check shared between mods |
 | `model/` | `ValetStand.blend`: the stand's five woven parts (Blender 5.2). `layout.json`: where every part sits, including the game's sticks and stones (by name) |
 | `textures/` | vine, leaf, notebook picture and button icons |
-| `unreal/` | `valetstand_assets.py`: builds the stand's Blueprints, materials and textures in the Unreal Editor |
+| `unreal/` | `valetstand_assets.py`: builds the stand's Blueprints, materials and textures in the Unreal Editor. The built assets themselves are in the "editor source" download, so you do not have to run it |
 | `INSTALL*.txt` | the install notes shipped in each zip |
 
 The sticks and stones of the stand are the game's own meshes, referenced by name and not included. The game's assets are not part of this repository or its licence.

@@ -42,6 +42,7 @@ local GHOST_CLASS = MOD_DIR .. "/BP_ValetStand.BP_ValetStand_C"
 local STATION_CLASS = MOD_DIR .. "/BP_ValetStandStation.BP_ValetStandStation_C"
 local BUILDING_BASE = "/Game/BuildingSystem/Blueprints/BuildingBase.BuildingBase_C"
 local JIG_MP = "/Game/JigSInventory/Jigsaw/Components/BP_JigMultiplayer.BP_JigMultiplayer_C"
+local LANGUAGE_APPLY = "/Game/MenuSystemPro/Blueprints/Settings/CustomSettingsApplyClasses/BP_GameLanguageApply.BP_GameLanguageApply_C"
 local SWAP_DELAY_MS = 250   -- let BuiltFinished's own graph (durability, build effect) finish before the ghost is destroyed
 
 local function log(msg) print("[ValetStand] " .. tostring(msg) .. "\n") end
@@ -135,24 +136,37 @@ local BUILD_OVERLAY = 18   -- E_TP_OverlayState while placing a building
 local PLACEMENT_BOX = { loc = { X = 0, Y = 0, Z = 86.5 }, scale = { X = 0.8, Y = 0.8, Z = 2.61 } }   -- 3 cm to 170 cm, 26 cm half width
 
 -- The name in the game's language (lang.lua): the ghost's BuildingName (build prompt) and the station's ContainerName (F prompt,
--- panel title), on both class defaults, so new actors spawn with it, and on every actor in the world. Writes only what differs,
--- so it is cheap to run on a timer, which also catches a loaded save and a change of language in the settings.
-local GHOST_CDO = MOD_DIR .. "/BP_ValetStand.Default__BP_ValetStand_C"
-local STATION_CDO = MOD_DIR .. "/BP_ValetStandStation.Default__BP_ValetStandStation_C"
+-- panel title). Set when the object is made, and again when the language changes; nothing runs on a timer.
+-- NotifyOnNewObject on our own classes fires for every new ghost and station (notebook build, swap, save load) and for the class
+-- default when the class loads, so actors spawned later copy the name from it (both verified 2026-11-17; registering works
+-- before the class is loaded). The class defaults are kept as they arrive: never StaticFindObject them, a miss costs ~45 ms
+-- (GAME-NOTES: it once ran every 2 s and stalled the game in every save without a stand).
+local NAME_PROP = { BP_ValetStand_C = "BuildingName", BP_ValetStandStation_C = "ContainerName" }
+local classDefaults = {}   -- class name -> its class default
 
--- a text property set to `text` only if it differs (cheap enough for the timer), on an object that may be gone
+-- a text property set to `text` only if it differs, on an object that may be gone
 local function setText(obj, prop, text)
     pcall(function()
         if isValidObj(obj) and obj[prop]:ToString() ~= text then obj[prop] = FText(text) end
     end)
 end
 
+-- every ghost and station there is, and both class defaults (after a change of language)
 local function localizeActors()
     local name = Lang.name()
-    setText(StaticFindObject(GHOST_CDO), "BuildingName", name)
-    setText(StaticFindObject(STATION_CDO), "ContainerName", name)
-    for _, a in ipairs(FindAllOf("BP_ValetStand_C") or {}) do setText(a, "BuildingName", name) end
-    for _, a in ipairs(FindAllOf("BP_ValetStandStation_C") or {}) do setText(a, "ContainerName", name) end
+    for cls, prop in pairs(NAME_PROP) do
+        setText(classDefaults[cls], prop, name)
+        for _, a in ipairs(FindAllOf(cls) or {}) do setText(a, prop, name) end
+    end
+end
+
+-- one new ghost, station or class default: named on the next game-thread tick, not while it is being constructed
+for cls, path in pairs({ BP_ValetStand_C = GHOST_CLASS, BP_ValetStandStation_C = STATION_CLASS }) do
+    local ok, err = pcall(NotifyOnNewObject, path, function(obj)
+        pcall(function() if obj:GetFullName():find("Default__", 1, true) then classDefaults[cls] = obj end end)
+        Defer.run(function() setText(obj, NAME_PROP[cls], Lang.name()) end)
+    end)
+    if not ok then log("name on creation unavailable for " .. cls .. ": " .. tostring(err)) end
 end
 
 local function fitPlacementBoxes(brush, out)
@@ -182,7 +196,6 @@ local function place(out)
     local brush = nil
     pcall(function() brush = comp.TmpCurrentActorBuilding end)
     if isValidObj(brush) then fitPlacementBoxes(brush, out) else out("no brush to fit placement boxes on") end
-    localizeActors()
     local r = {}   -- UE4SS: out parameters come back in a table passed in their place
     pcall(function() comp:IsBuilding(r) end)
     pcall(function() out("overlay=" .. tostring(pawn.OverlayState) .. " IsBuilding()=" .. tostring(r.IsBuilding) .. " brush=" .. tostring(comp.TmpCurrentActorBuilding)) end)
@@ -272,7 +285,6 @@ local function swapToStation(ghost, out)
     if not ok or not isValidObj(station) then out("swap: SpawnActor failed " .. tostring(err)) return end
     out("swap: " .. fullName(station) .. " at " .. string.format("%.0f %.0f %.0f yaw %.0f", loc.X, loc.Y, loc.Z, rot.Yaw))
     pcall(function() ghost:K2_DestroyActor() end)
-    localizeActors()
 end
 
 -- 'vs swap': the nearest finished ghost (built before the hook existed, e.g. the one already in the save)
@@ -293,7 +305,7 @@ end
 
 -- --- station panel: text in the game's language -------------------------------------------
 -- The slot hints and button tooltips (lang.lua). A panel widget lives on after it closes and the open hook fires once, so this also
--- runs on main.lua's timer for every panel there is: a change of language reaches an open or reopened panel. Writes only what differs.
+-- runs for every panel there is when the language changes (localizeAll): it reaches an open or reopened panel. Writes only what differs.
 -- The container hands its hint to each slot widget when it creates it, and a slot builds its tooltip on the first hover and keeps it,
 -- so all three get the text. The slots' container names, which pair them with the player's, are never touched.
 local function localizePanel(w)
@@ -345,7 +357,6 @@ local function registerPanelSlots(comp, out)
         end
     end
     localizePanel(w)
-    localizeActors()
     out("panel: registered " .. n .. "/" .. #SLOTS .. " slots on " .. fullName(comp) .. " (language " .. Lang.current() .. ")")
 end
 
@@ -362,7 +373,17 @@ local function hook(path, fn)   -- pre-callback: BuiltFinished's work is deferre
     return ok
 end
 
+-- everything the mod names, in the language just applied
+local function localizeAll()
+    for what, fn in pairs({ actors = localizeActors, notebook = Notebook.refresh, panels = localizePanels }) do
+        local ok, err = pcall(fn)
+        if not ok then log("localize " .. what .. ": " .. tostring(err)) end
+    end
+end
+
 local function installHooks()
+    -- Options > Language > Apply: a new BP_GameLanguageApply_C runs OnApply once per Apply (GAME-NOTES, verified 2026-11-17)
+    local c = hook(LANGUAGE_APPLY .. ":OnApply", function() Defer.run(localizeAll) end)
     local a = hook(BUILDING_BASE .. ":BuiltFinished", function(Context)
         local ghost = Context:get()
         if className(ghost) ~= "BP_ValetStand_C" then return end
@@ -376,7 +397,7 @@ local function installHooks()
         if className(owner) ~= "BP_ValetStandStation_C" or className(widget) ~= "BP_ValetStandWidget_C" then return end
         registerPanelSlots(comp, log)
     end)
-    return a and b
+    return a and b and c
 end
 
 local polls = 0
@@ -392,14 +413,6 @@ local function hookPoll()
 end
 Defer.start()
 hookPoll()
-LoopInGameThreadWithDelay(2000, function()   -- the name on actors and the notebook entry, after a load or a language change (not LoopAsync: defer.lua)
-    local ok, err = pcall(localizeActors)
-    if not ok then log("localize: " .. tostring(err)) end
-    ok, err = pcall(Notebook.refresh)
-    if not ok then log("localize notebook: " .. tostring(err)) end
-    ok, err = pcall(localizePanels)
-    if not ok then log("localize panels: " .. tostring(err)) end
-end)
 
 -- --- state -----------------------------------------------------------------------------------
 local function state(out)
